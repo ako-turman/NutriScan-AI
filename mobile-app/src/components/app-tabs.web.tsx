@@ -1,124 +1,110 @@
+import { usePathname } from 'expo-router';
 import {
-  Tabs,
   TabList,
-  TabTrigger,
+  Tabs,
   TabSlot,
-  TabTriggerSlotProps,
-  TabListProps,
+  TabTrigger,
 } from 'expo-router/ui';
-import { SymbolView } from 'expo-symbols';
-import { Pressable, useColorScheme, View, StyleSheet } from 'react-native';
-
-import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
-
-import { ExternalLink } from './external-link';
-import { ThemedText } from './themed-text';
-import { ThemedView } from './themed-view';
+import { StyleSheet, Text, View } from 'react-native';
 
 export default function AppTabs() {
+  const pathname = usePathname();
+
   return (
-    <Tabs>
-      <TabSlot style={{ height: '100%' }} />
-      <TabList asChild>
-        <CustomTabList>
-          <TabTrigger name="home" href="/" asChild>
-            <TabButton>Home</TabButton>
-          </TabTrigger>
-          <TabTrigger name="explore" href="/explore" asChild>
-            <TabButton>Explore</TabButton>
-          </TabTrigger>
-        </CustomTabList>
+    <Tabs style={styles.screen}>
+      <View style={styles.content}>
+        <TabSlot style={styles.slot} />
+      </View>
+
+      <TabList style={styles.tabList}>
+        <TabTrigger
+          name="home"
+          href="/(tabs)/home"
+          style={[
+            styles.tab,
+            pathname === '/home' && styles.selectedTab,
+          ]}
+        >
+          <Text style={styles.tabText}>Главная</Text>
+        </TabTrigger>
+
+        <TabTrigger
+          name="scan"
+          href="/(tabs)/scan"
+          style={[
+            styles.tab,
+            pathname === '/scan' && styles.selectedTab,
+          ]}
+        >
+          <Text style={styles.tabText}>Сканер</Text>
+        </TabTrigger>
+
+        <TabTrigger
+          name="diary"
+          href="/(tabs)/diary"
+          style={[
+            styles.tab,
+            pathname === '/diary' && styles.selectedTab,
+          ]}
+        >
+          <Text style={styles.tabText}>Дневник</Text>
+        </TabTrigger>
+
+        <TabTrigger
+          name="profile"
+          href="/(tabs)/profile"
+          style={[
+            styles.tab,
+            pathname === '/profile' && styles.selectedTab,
+          ]}
+        >
+          <Text style={styles.tabText}>Профиль</Text>
+        </TabTrigger>
       </TabList>
     </Tabs>
   );
 }
 
-export function TabButton({
-  children,
-  isFocused,
-  ref: _tabTriggerRef,
-  ...props
-}: TabTriggerSlotProps) {
-  return (
-    <Pressable {...props} style={({ pressed }) => pressed && styles.pressed}>
-      <ThemedView
-        type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
-        style={styles.tabButtonView}
-      >
-        <ThemedText
-          type="small"
-          themeColor={isFocused ? 'text' : 'textSecondary'}
-        >
-          {children}
-        </ThemedText>
-      </ThemedView>
-    </Pressable>
-  );
-}
-
-export function CustomTabList(props: TabListProps) {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-
-  return (
-    <View {...props} style={styles.tabListContainer}>
-      <ThemedView type="backgroundElement" style={styles.innerContainer}>
-        <ThemedText type="smallBold" style={styles.brandText}>
-          Expo Starter
-        </ThemedText>
-
-        {props.children}
-
-        <ExternalLink href="https://docs.expo.dev" asChild>
-          <Pressable style={styles.externalPressable}>
-            <ThemedText type="link">Docs</ThemedText>
-            <SymbolView
-              tintColor={colors.text}
-              name={{ ios: 'arrow.up.right.square', web: 'link' }}
-              size={12}
-            />
-          </Pressable>
-        </ExternalLink>
-      </ThemedView>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  tabListContainer: {
-    position: 'absolute',
-    width: '100%',
-    padding: Spacing.three,
+  screen: {
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: '#FFF4F7',
+  },
+  content: {
+    flex: 1,
+    minHeight: 0,
+  },
+  slot: {
+    flex: 1,
+  },
+  tabList: {
+    flexDirection: 'row',
+    flexShrink: 0,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E6CAD5',
+    paddingHorizontal: 4,
+    paddingVertical: 8,
+  },
+  tab: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 48,
+    paddingVertical: 12,
+    paddingHorizontal: 2,
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    flexDirection: 'row',
+    borderRadius: 14,
   },
-  innerContainer: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.five,
-    borderRadius: Spacing.five,
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexGrow: 1,
-    gap: Spacing.two,
-    maxWidth: MaxContentWidth,
+  selectedTab: {
+    backgroundColor: '#F0D8E2',
   },
-  brandText: {
-    marginRight: 'auto',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  tabButtonView: {
-    paddingVertical: Spacing.one,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.three,
-  },
-  externalPressable: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: Spacing.one,
-    marginLeft: Spacing.three,
+  tabText: {
+    color: '#721332',
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+    flexShrink: 1,
   },
 });

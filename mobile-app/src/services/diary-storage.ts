@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Описание одной записи дневника.
 export type Entry = {
   id: string;
   name: string;
@@ -12,10 +11,12 @@ export type Entry = {
   carbs: number;
 };
 
-// Сохраняем прежний ключ, чтобы прочитать существующие записи.
 const STORAGE_KEY = 'nutriscan-diary-v1';
 
-// Проверяем, что сохранённый объект похож на запись дневника.
+const TEST_LOAD_ERROR = false;
+
+let failNextLoad = TEST_LOAD_ERROR;
+
 function isEntry(value: unknown): value is Entry {
   if (!value || typeof value !== 'object') return false;
 
@@ -38,11 +39,15 @@ function isEntry(value: unknown): value is Entry {
   );
 }
 
-// Читаем дневник из хранилища телефона.
 export async function loadDiary(): Promise<Entry[]> {
+  // __DEV__ ограничивает проверку режимом разработки.
+  if (__DEV__ && failNextLoad) {
+    failNextLoad = false;
+    throw new Error('Тестовая ошибка загрузки дневника');
+  }
+
   const raw = await AsyncStorage.getItem(STORAGE_KEY);
 
-  // Если дневника ещё нет, используем пустой массив.
   const data: unknown = raw === null ? [] : JSON.parse(raw);
 
   if (!Array.isArray(data) || !data.every(isEntry)) {
@@ -52,7 +57,6 @@ export async function loadDiary(): Promise<Entry[]> {
   return data;
 }
 
-// Сохраняем весь массив записей.
 export async function saveDiary(entries: Entry[]): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
 }
