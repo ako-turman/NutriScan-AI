@@ -3,16 +3,15 @@ from logging.config import fileConfig
 from alembic import context
 
 from database import database_url, engine
+from models import Base
 
 
 config = context.config
 
-# Подключаем настройки вывода сообщений из alembic.ini.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Модели таблиц приложения пока не подключены.
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def run_migrations_offline():
