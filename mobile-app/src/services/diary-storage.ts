@@ -11,11 +11,17 @@ export type Entry = {
   carbs: number;
 };
 
-const STORAGE_KEY = 'nutriscan-diary-v1';
-
+const STORAGE_KEY_PREFIX = 'nutriscan-diary-v2';
 const TEST_LOAD_ERROR = false;
-
 let failNextLoad = TEST_LOAD_ERROR;
+
+function diaryKey(userId: string): string {
+  if (typeof userId !== 'string' || !userId.trim()) {
+    throw new Error('Для дневника нужен аккаунт пользователя.');
+  }
+
+  return `${STORAGE_KEY_PREFIX}:${userId}`;
+}
 
 function isEntry(value: unknown): value is Entry {
   if (!value || typeof value !== 'object') return false;
@@ -39,15 +45,15 @@ function isEntry(value: unknown): value is Entry {
   );
 }
 
-export async function loadDiary(): Promise<Entry[]> {
-  // __DEV__ ограничивает проверку режимом разработки.
+export async function loadDiary(userId: string): Promise<Entry[]> {
+  const key = diaryKey(userId);
+
   if (__DEV__ && failNextLoad) {
     failNextLoad = false;
     throw new Error('Тестовая ошибка загрузки дневника');
   }
 
-  const raw = await AsyncStorage.getItem(STORAGE_KEY);
-
+  const raw = await AsyncStorage.getItem(key);
   const data: unknown = raw === null ? [] : JSON.parse(raw);
 
   if (!Array.isArray(data) || !data.every(isEntry)) {
@@ -57,6 +63,15 @@ export async function loadDiary(): Promise<Entry[]> {
   return data;
 }
 
-export async function saveDiary(entries: Entry[]): Promise<void> {
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+export async function saveDiary(
+  userId: string,
+  entries: Entry[],
+): Promise<void> {
+  const key = diaryKey(userId);
+
+  if (!Array.isArray(entries) || !entries.every(isEntry)) {
+    throw new Error('Некорректные данные дневника');
+  }
+
+  await AsyncStorage.setItem(key, JSON.stringify(entries));
 }

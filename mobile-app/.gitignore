@@ -43,3 +43,4 @@ example
 
 # Allow the safe configuration example
 !.env.example
+.env.local
