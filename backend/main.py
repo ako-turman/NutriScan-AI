@@ -1,3 +1,7 @@
+import logging
+from time import perf_counter
+from uuid import uuid4
+
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -8,11 +12,28 @@ from auth_access import router as auth_access_router
 from auth_recovery import router as auth_recovery_router
 from auth_reset import router as auth_reset_router
 from database import check_database
+from diary import router as diary_router
 from request_limits import (
     limit_auth,
     limit_recovery,
     limit_reset,
 )
+
+
+# Пишем собственный журнал: только шаблон маршрута и технические поля.
+# Обычный access-log Uvicorn содержит полный URL с query-параметрами.
+logging.getLogger("uvicorn.access").disabled = True
+
+audit_logger = logging.getLogger("nutriscan.audit")
+audit_logger.setLevel(logging.INFO)
+audit_logger.propagate = False
+
+if not audit_logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    )
+    audit_logger.addHandler(handler)
 
 
 app = FastAPI(title="NutriScan AI API")
@@ -23,6 +44,7 @@ app.include_router(
 )
 
 app.include_router(auth_access_router)
+app.include_router(diary_router)
 
 app.include_router(
     auth_recovery_router,
@@ -40,10 +62,26 @@ async def validation_error_handler(
     request: Request,
     exc: RequestValidationError,
 ):
+    messages = {
+        "missing": "Обязательное поле.",
+        "extra_forbidden": "Неизвестное поле.",
+        "string_type": "Ожидается текст.",
+        "string_too_short": "Слишком короткое значение.",
+        "string_too_long": "Слишком длинное значение.",
+        "float_type": "Ожидается число.",
+        "int_parsing": "Ожидается целое число.",
+        "finite_number": "Ожидается конечное число.",
+        "greater_than": "Значение должно быть больше допустимой границы.",
+        "greater_than_equal": "Значение меньше допустимой границы.",
+        "less_than_equal": "Значение превышает допустимую границу.",
+        "uuid_parsing": "Некорректный идентификатор.",
+        "json_invalid": "Некорректный JSON.",
+    }
+
     errors = [
         {
             "field": ".".join(str(part) for part in error["loc"]),
-            "message": error["msg"],
+            "message": messages.get(error["type"], "Некорректное значение."),
             "type": error["type"],
         }
         for error in exc.errors()
@@ -74,3 +112,54 @@ def health_database():
         ) from None
 
     return {"status": "ok", "database": "available"}
+
+
+@app.middleware("http")
+async def safe_request_log(request: Request, call_next):
+    request_id = uuid4().hex
+    started = perf_counter()
+    error_type = "-"
+
+    # Не помещаем произвольные значения HTTP-метода в журнал.
+    method = request.method if request.method in {
+        "GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD",
+    } else "OTHER"
+
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        # Не выводим str(exc), SQL, тело запроса и traceback с данными.
+        error_type = type(exc).__name__
+        response = JSONResponse(
+            status_code=500,
+            content={
+                "detail": "Внутренняя ошибка сервера. Попробуйте позже.",
+                "request_id": request_id,
+            },
+        )
+
+    route = request.scope.get("route")
+    route_template = getattr(route, "path", "<unmatched>")
+    elapsed_ms = round((perf_counter() - started) * 1000)
+
+    if response.status_code >= 500:
+        level = logging.ERROR
+    elif response.status_code in {401, 403, 429}:
+        level = logging.WARNING
+    else:
+        level = logging.INFO
+
+    audit_logger.log(
+        level,
+        "request_id=%s method=%s route=%s status=%s duration_ms=%s error_type=%s",
+        request_id,
+        method,
+        route_template,
+        response.status_code,
+        elapsed_ms,
+        error_type,
+    )
+
+    response.headers["X-Request-ID"] = request_id
+    response.headers["Cache-Control"] = "no-store"
+    return response

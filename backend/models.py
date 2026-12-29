@@ -2,7 +2,9 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     String,
     Text,
@@ -138,4 +140,62 @@ class PasswordResetToken(Base):
     used_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+    )
+
+
+class DiaryEntry(Base):
+    __tablename__ = "diary_entries"
+
+    __table_args__ = (
+        CheckConstraint(
+            "grams > 0 AND grams <= 10000",
+            name="ck_diary_entries_grams_range",
+        ),
+        CheckConstraint(
+            "calories >= 0 AND calories <= 1000000",
+            name="ck_diary_entries_calories_range",
+        ),
+        CheckConstraint(
+            "protein >= 0 AND protein <= 10000",
+            name="ck_diary_entries_protein_range",
+        ),
+        CheckConstraint(
+            "fat >= 0 AND fat <= 10000",
+            name="ck_diary_entries_fat_range",
+        ),
+        CheckConstraint(
+            "carbs >= 0 AND carbs <= 10000",
+            name="ck_diary_entries_carbs_range",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    # Владелец будет назначаться сервером по проверенному токену.
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+    )
+
+    grams: Mapped[float] = mapped_column(Float, nullable=False)
+    calories: Mapped[float] = mapped_column(Float, nullable=False)
+    protein: Mapped[float] = mapped_column(Float, nullable=False)
+    fat: Mapped[float] = mapped_column(Float, nullable=False)
+    carbs: Mapped[float] = mapped_column(Float, nullable=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
     )
