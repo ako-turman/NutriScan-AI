@@ -6,6 +6,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -197,5 +198,79 @@ class DiaryEntry(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+        nullable=False,
+    )
+
+
+class UserProfile(Base):
+    __tablename__ = "user_profiles"
+
+    __table_args__ = (
+        CheckConstraint(
+            "age IS NULL OR (age >= 1 AND age <= 120)",
+            name="ck_user_profiles_age_range",
+        ),
+        CheckConstraint(
+            "weight_kg IS NULL OR (weight_kg > 0 AND weight_kg <= 500)",
+            name="ck_user_profiles_weight_range",
+        ),
+        CheckConstraint(
+            "goal IN ('lose', 'maintain', 'gain')",
+            name="ck_user_profiles_goal",
+        ),
+        CheckConstraint(
+            "activity_level IS NULL OR activity_level IN ('low', 'moderate', 'high')",
+            name="ck_user_profiles_activity_level",
+        ),
+    )
+
+    # Первичный ключ одновременно определяет владельца:
+    # у аккаунта может быть только один профиль питания.
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+        nullable=False,
+    )
+
+    age: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    weight_kg: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    goal: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="maintain",
+        server_default="maintain",
+    )
+
+    activity_level: Mapped[str | None] = mapped_column(
+        String(16),
+        nullable=True,
+    )
+
+    allergies: Mapped[str] = mapped_column(
+        String(500),
+        nullable=False,
+        default="",
+        server_default="",
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
         nullable=False,
     )

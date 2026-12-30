@@ -13,6 +13,7 @@ from auth_recovery import router as auth_recovery_router
 from auth_reset import router as auth_reset_router
 from database import check_database
 from diary import router as diary_router
+from profiles import router as profiles_router
 from request_limits import (
     limit_auth,
     limit_recovery,
@@ -45,6 +46,7 @@ app.include_router(
 
 app.include_router(auth_access_router)
 app.include_router(diary_router)
+app.include_router(profiles_router)
 
 app.include_router(
     auth_recovery_router,
@@ -70,6 +72,8 @@ async def validation_error_handler(
         "string_too_long": "Слишком длинное значение.",
         "float_type": "Ожидается число.",
         "int_parsing": "Ожидается целое число.",
+        "int_type": "Ожидается целое число.",
+        "literal_error": "Выберите допустимое значение.",
         "finite_number": "Ожидается конечное число.",
         "greater_than": "Значение должно быть больше допустимой границы.",
         "greater_than_equal": "Значение меньше допустимой границы.",
@@ -78,14 +82,37 @@ async def validation_error_handler(
         "json_invalid": "Некорректный JSON.",
     }
 
-    errors = [
-        {
-            "field": ".".join(str(part) for part in error["loc"]),
-            "message": messages.get(error["type"], "Некорректное значение."),
-            "type": error["type"],
-        }
-        for error in exc.errors()
-    ]
+    errors = []
+
+    for error in exc.errors():
+        field = ".".join(str(part) for part in error["loc"])
+        error_type = error["type"]
+        message = messages.get(error_type, "Некорректное значение.")
+
+        if field == "body.age" and error_type in {
+            "int_type", "int_parsing", "greater_than_equal", "less_than_equal",
+        }:
+            message = "Укажите возраст целым числом от 1 до 120 лет."
+
+        elif field == "body.weight_kg" and error_type in {
+            "float_type", "float_parsing", "finite_number", "greater_than", "less_than_equal",
+        }:
+            message = "Укажите вес числом больше 0 и не больше 500 кг."
+
+        elif field == "body.goal" and error_type in {"missing", "literal_error"}:
+            message = "Выберите цель: lose, maintain или gain."
+
+        elif field == "body.activity_level" and error_type == "literal_error":
+            message = "Выберите активность low, moderate, high или передайте null."
+
+        elif field == "body.allergies" and error_type == "string_too_long":
+            message = "Ограничения питания: не больше 500 символов."
+
+        errors.append({
+            "field": field,
+            "message": message,
+            "type": error_type,
+        })
 
     return JSONResponse(
         status_code=422,

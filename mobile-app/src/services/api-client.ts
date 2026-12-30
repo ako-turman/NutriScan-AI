@@ -1,17 +1,27 @@
-type RequestOptions = {
-  method?: 'GET' | 'POST';
+export type RequestOptions = {
+  method?: 'GET' | 'POST' | 'PUT';
   body?: unknown;
   token?: string;
 };
 
 export class ApiError extends Error {
   readonly status: number | null;
+  readonly fieldErrors: Record<string, string>;
 
-  constructor(message: string, status: number | null = null) {
+  constructor(
+    message: string,
+    status: number | null = null,
+    fieldErrors: Record<string, string> = {},
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.fieldErrors = fieldErrors;
   }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object';
 }
 
 export async function apiRequest(
@@ -81,16 +91,39 @@ export async function apiRequest(
 
     if (!response.ok) {
       let message = 'Не удалось выполнить запрос. Попробуйте позже.';
+      const fieldErrors: Record<string, string> = Object.create(null);
 
-      if (data !== null && typeof data === 'object') {
-        const detail = (data as Record<string, unknown>).detail;
+      if (isObject(data)) {
+        if (typeof data.detail === 'string') {
+          message = data.detail;
+        }
 
-        if (typeof detail === 'string') {
-          message = detail;
+        if (Array.isArray(data.errors)) {
+          for (const item of data.errors) {
+            if (
+              isObject(item) &&
+              typeof item.field === 'string' &&
+              typeof item.message === 'string'
+            ) {
+              const field = item.field.startsWith('body.')
+                ? item.field.slice(5)
+                : item.field;
+
+              fieldErrors[field] = item.message;
+            }
+          }
+        }
+
+        if (response.status === 422) {
+          const firstMessage = Object.values(fieldErrors)[0];
+
+          if (firstMessage) {
+            message = firstMessage;
+          }
         }
       }
 
-      throw new ApiError(message, response.status);
+      throw new ApiError(message, response.status, fieldErrors);
     }
 
     return data;

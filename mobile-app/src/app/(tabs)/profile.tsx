@@ -17,15 +17,21 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/context/auth-context';
+import {
+  loadProfileFromApi,
+  saveProfileToApi,
+  type ProfileValues,
+} from '@/services/profile-api';
 
-// Локальные параметры сохраняются отдельно для каждого аккаунта.
+// Старое локальное хранилище читается только для переноса черновика.
 const STORAGE_KEY_PREFIX = 'nutriscan-profile-v2';
 
 // Возможные значения цели питания.
-type Goal = 'lose' | 'maintain' | 'gain';
+type Goal = ProfileValues['goal'];
+type ActivityLevel = ProfileValues['activity_level'];
 
 // Описание данных профиля.
-type Profile = {
+type LocalProfile = {
   age: string;
   weight: string;
   goal: Goal;
@@ -39,7 +45,7 @@ const goals: { value: Goal; label: string }[] = [
 ];
 
 // Проверяем структуру данных, прочитанных из хранилища.
-function isProfile(value: unknown): value is Profile {
+function isLocalProfile(value: unknown): value is LocalProfile {
   if (!value || typeof value !== 'object') return false;
 
   const profile = value as Record<string, unknown>;
@@ -54,9 +60,21 @@ function isProfile(value: unknown): value is Profile {
   );
 }
 
+const activityLevels: {
+  value: ActivityLevel;
+  label: string;
+  hint: string;
+}[] = [
+  { value: null, label: 'Не указана', hint: 'Можно выбрать позже.' },
+  { value: 'low', label: 'Низкая', hint: 'Преимущественно сидячий день.' },
+  { value: 'moderate', label: 'Средняя', hint: 'В течение дня есть ходьба и другие нагрузки.' },
+  { value: 'high', label: 'Высокая', hint: 'Много движения или физическая работа.' },
+];
+
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, signOut } = useAuth();
+  const { user, signOut, request } = useAuth();
+  const userId = user?.id ?? null;
   const storageKey = user
     ? `${STORAGE_KEY_PREFIX}:${user.id}`
     : null;
@@ -66,6 +84,9 @@ export default function ProfileScreen() {
   const [weight, setWeight] = useState('');
   const [goal, setGoal] = useState<Goal>('maintain');
   const [allergies, setAllergies] = useState('');
+  const [activityLevel, setActivityLevel] = useState<ActivityLevel>(null);
+  const [profileNotice, setProfileNotice] = useState('');
+  const screenActive = useRef(true);
 
   // Состояния загрузки, сохранения и сообщений.
   const [loading, setLoading] = useState(true);
@@ -82,6 +103,11 @@ export default function ProfileScreen() {
   const savingRef = useRef(false);
 
   useEffect(() => {
+    screenActive.current = true;
+    return () => { screenActive.current = false; };
+  }, []);
+
+  useEffect(() => {
     let active = true;
 
     async function loadProfile() {
@@ -90,49 +116,73 @@ export default function ProfileScreen() {
       setAge('');
       setWeight('');
       setGoal('maintain');
+      setActivityLevel(null);
       setAllergies('');
+      setProfileNotice('');
       setError('');
       setSuccess('');
 
-      if (!storageKey) {
+      if (!userId || !storageKey) {
         setLoading(false);
         return;
       }
 
       try {
-        const raw = await AsyncStorage.getItem(storageKey);
+        const profile = await loadProfileFromApi(request, userId);
+        if (!active) return;
 
-        if (raw !== null) {
-          const saved: unknown = JSON.parse(raw);
+        if (profile !== null) {
+          setAge(profile.age === null ? '' : String(profile.age));
+          setWeight(profile.weight_kg === null ? '' : String(profile.weight_kg));
+          setGoal(profile.goal);
+          setActivityLevel(profile.activity_level);
+          setAllergies(profile.allergies);
+          return;
+        }
 
-          if (!isProfile(saved)) {
-            throw new Error('Некорректные данные профиля');
+        // На сервере профиля ещё нет. Старые данные этого аккаунта
+        // можно показать как черновик, без автоматической отправки.
+        try {
+          const raw = await AsyncStorage.getItem(storageKey);
+          if (!active) return;
+
+          if (raw !== null) {
+            const local: unknown = JSON.parse(raw);
+            if (!isLocalProfile(local)) throw new Error('Invalid local draft');
+
+            setAge(local.age);
+            setWeight(local.weight);
+            setGoal(local.goal);
+            setAllergies(local.allergies);
+            setProfileNotice(
+              'Загружен прежний профиль с этого устройства. Нажмите «Сохранить профиль», чтобы сохранить его на сервере.',
+            );
+          } else {
+            setProfileNotice('Заполните параметры и сохраните профиль.');
           }
-
+        } catch {
           if (active) {
-            setAge(saved.age);
-            setWeight(saved.weight);
-            setGoal(saved.goal);
-            setAllergies(saved.allergies);
+            setProfileNotice(
+              'Не удалось прочитать прежний локальный профиль. Параметры можно заполнить заново.',
+            );
           }
         }
-      } catch {
+      } catch (loadFailure) {
         if (active) {
-          setLoadError('Не удалось загрузить профиль. Попробуйте ещё раз.');
+          setLoadError(
+            loadFailure instanceof Error
+              ? loadFailure.message
+              : 'Не удалось загрузить профиль. Попробуйте ещё раз.',
+          );
         }
       } finally {
-        if (active) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
     }
 
     void loadProfile();
-
-    return () => {
-      active = false;
-    };
-  }, [attempt, storageKey]);
+    return () => { active = false; };
+  }, [attempt, storageKey, userId, request]);
 
   function clearMessages() {
     setError('');
@@ -141,11 +191,8 @@ export default function ProfileScreen() {
 
   async function saveProfile() {
     if (
-      savingRef.current ||
-      leavingRef.current ||
-      loading ||
-      loadError ||
-      !storageKey
+      savingRef.current || leavingRef.current || loading ||
+      loadError || !userId || !screenActive.current
     ) return;
 
     Keyboard.dismiss();
@@ -153,14 +200,13 @@ export default function ProfileScreen() {
 
     const cleanAge = age.trim();
     const cleanWeight = weight.trim().replace(',', '.');
+    const cleanAllergies = allergies.trim();
 
     if (
       cleanAge !== '' &&
-      (!/^\d+$/.test(cleanAge) ||
-        Number(cleanAge) < 1 ||
-        Number(cleanAge) > 120)
+      (!/^\d+$/.test(cleanAge) || Number(cleanAge) < 1 || Number(cleanAge) > 120)
     ) {
-      setError('Укажите возраст целым числом от 1 до 120.');
+      setError('Укажите возраст целым числом от 1 до 120 лет.');
       return;
     }
 
@@ -168,36 +214,50 @@ export default function ProfileScreen() {
       cleanWeight !== '' &&
       (!/^\d+(\.\d+)?$/.test(cleanWeight) ||
         !Number.isFinite(Number(cleanWeight)) ||
-        Number(cleanWeight) <= 0 ||
-        Number(cleanWeight) > 500)
+        Number(cleanWeight) <= 0 || Number(cleanWeight) > 500)
     ) {
       setError('Укажите вес больше 0 и не больше 500 кг.');
       return;
     }
 
-    const profile: Profile = {
-      age: cleanAge,
-      weight: cleanWeight,
+    if (Array.from(cleanAllergies).length > 500) {
+      setError('Ограничения питания: не больше 500 символов.');
+      return;
+    }
+
+    const values: ProfileValues = {
+      age: cleanAge === '' ? null : Number(cleanAge),
+      weight_kg: cleanWeight === '' ? null : Number(cleanWeight),
       goal,
-      allergies: allergies.trim(),
+      activity_level: activityLevel,
+      allergies: cleanAllergies,
     };
 
     savingRef.current = true;
     setSaving(true);
 
     try {
-      await AsyncStorage.setItem(storageKey, JSON.stringify(profile));
+      const saved = await saveProfileToApi(request, userId, values);
+      if (!screenActive.current) return;
 
-      setAge(profile.age);
-      setWeight(profile.weight);
-      setAllergies(profile.allergies);
-
-      setSuccess('Параметры сохранены на этом устройстве для вашего аккаунта.');
-    } catch {
-      setError('Не удалось сохранить профиль. Попробуйте ещё раз.');
+      setAge(saved.age === null ? '' : String(saved.age));
+      setWeight(saved.weight_kg === null ? '' : String(saved.weight_kg));
+      setGoal(saved.goal);
+      setActivityLevel(saved.activity_level);
+      setAllergies(saved.allergies);
+      setProfileNotice('');
+      setSuccess('Профиль сохранён на сервере.');
+    } catch (saveFailure) {
+      if (screenActive.current) {
+        setError(
+          saveFailure instanceof Error
+            ? saveFailure.message
+            : 'Не удалось сохранить профиль. Попробуйте ещё раз.',
+        );
+      }
     } finally {
       savingRef.current = false;
-      setSaving(false);
+      if (screenActive.current) setSaving(false);
     }
   }
 
@@ -243,7 +303,7 @@ export default function ProfileScreen() {
           <Text style={styles.title}>Мой профиль</Text>
 
           <Text style={styles.description}>
-            Данные аккаунта, цель питания и пищевые ограничения.
+            Данные аккаунта, цель, активность и пищевые ограничения.
           </Text>
 
           <View style={styles.section}>
@@ -264,6 +324,12 @@ export default function ProfileScreen() {
               пока не подключено.
             </Text>
           </View>
+
+          {profileNotice && !loading && !loadError ? (
+            <View style={styles.notice}>
+              <Text style={styles.noticeText}>{profileNotice}</Text>
+            </View>
+          ) : null}
 
           {loading ? (
             <View style={styles.loading}>
@@ -322,8 +388,8 @@ export default function ProfileScreen() {
                 />
 
                 <Text style={styles.hint}>
-                  Возраст и вес можно оставить пустыми. Эти параметры
-                  пока сохраняются только на этом устройстве.
+                  Возраст: целое число от 1 до 120 лет. Вес: больше 0 и
+                  не больше 500 кг. Оба поля можно оставить пустыми.
                 </Text>
               </View>
 
@@ -379,6 +445,41 @@ export default function ProfileScreen() {
               </View>
 
               <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Уровень активности</Text>
+
+                {activityLevels.map((item) => {
+                  const selected = activityLevel === item.value;
+
+                  return (
+                    <Pressable
+                      key={item.value ?? 'unspecified'}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`${item.label}. ${item.hint}`}
+                      accessibilityState={{ checked: selected, disabled: saving || leaving }}
+                      disabled={saving || leaving}
+                      style={[styles.goalButton, selected && styles.goalSelected]}
+                      onPress={() => {
+                        setActivityLevel(item.value);
+                        clearMessages();
+                      }}
+                    >
+                      <View style={styles.activityContent}>
+                        <Text style={[styles.activityTitle, selected && styles.goalTextSelected]}>
+                          {item.label}
+                        </Text>
+                        <Text style={[styles.activityHint, selected && styles.goalTextSelected]}>
+                          {item.hint}
+                        </Text>
+                      </View>
+                      <Text style={[styles.goalMark, selected && styles.goalTextSelected]}>
+                        {selected ? '●' : '○'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Аллергии и ограничения</Text>
 
                 <Text style={styles.hint}>
@@ -427,7 +528,7 @@ export default function ProfileScreen() {
                 onPress={saveProfile}
               >
                 <Text style={styles.primaryButtonText}>
-                  {saving ? 'Сохранение…' : 'Сохранить параметры'}
+                  {saving ? 'Сохранение…' : 'Сохранить профиль'}
                 </Text>
               </Pressable>
             </>
@@ -606,6 +707,20 @@ const styles = StyleSheet.create({
     padding: 22,
     marginTop: 24,
   },
+  notice: {
+    marginTop: 20,
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: '#F4E3EA',
+  },
+  noticeText: {
+    color: '#721332',
+    fontSize: 14,
+    lineHeight: 22,
+  },
+  activityContent: { flex: 1 },
+  activityTitle: { color: '#51172C', fontSize: 15, fontWeight: '600' },
+  activityHint: { color: '#89616F', fontSize: 13, lineHeight: 20, marginTop: 5 },
   accountValue: {
     color: '#51172C',
     fontSize: 17,
