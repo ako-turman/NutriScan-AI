@@ -29,6 +29,7 @@ const STORAGE_KEY_PREFIX = 'nutriscan-profile-v2';
 // Возможные значения цели питания.
 type Goal = ProfileValues['goal'];
 type ActivityLevel = ProfileValues['activity_level'];
+type Sex = ProfileValues['sex'];
 
 // Описание данных профиля.
 type LocalProfile = {
@@ -42,6 +43,12 @@ const goals: { value: Goal; label: string }[] = [
   { value: 'lose', label: 'Снижение веса' },
   { value: 'maintain', label: 'Поддержание веса' },
   { value: 'gain', label: 'Набор веса' },
+];
+
+const sexes: { value: Sex; label: string }[] = [
+  { value: null, label: 'Не указывать' },
+  { value: 'female', label: 'Женский' },
+  { value: 'male', label: 'Мужской' },
 ];
 
 // Проверяем структуру данных, прочитанных из хранилища.
@@ -66,9 +73,26 @@ const activityLevels: {
   hint: string;
 }[] = [
   { value: null, label: 'Не указана', hint: 'Можно выбрать позже.' },
-  { value: 'low', label: 'Низкая', hint: 'Преимущественно сидячий день.' },
-  { value: 'moderate', label: 'Средняя', hint: 'В течение дня есть ходьба и другие нагрузки.' },
-  { value: 'high', label: 'Высокая', hint: 'Много движения или физическая работа.' },
+  {
+    value: 'inactive',
+    label: 'Минимальная',
+    hint: 'Обычные бытовые дела и немного ходьбы. Работа преимущественно сидячая, дополнительной нагрузки почти нет.',
+  },
+  {
+    value: 'low_active',
+    label: 'Невысокая',
+    hint: 'Помимо обычных дел, примерно 60–80 минут быстрой ходьбы в день или сопоставимая нагрузка.',
+  },
+  {
+    value: 'active',
+    label: 'Высокая',
+    hint: 'Много движения на работе или сочетание ходьбы с продолжительными тренировками почти ежедневно.',
+  },
+  {
+    value: 'very_active',
+    label: 'Очень высокая',
+    hint: 'Тяжёлая физическая работа или большой объём интенсивных тренировок почти каждый день.',
+  },
 ];
 
 export default function ProfileScreen() {
@@ -82,6 +106,8 @@ export default function ProfileScreen() {
   // Данные формы.
   const [age, setAge] = useState('');
   const [weight, setWeight] = useState('');
+  const [height, setHeight] = useState('');
+  const [sex, setSex] = useState<Sex>(null);
   const [goal, setGoal] = useState<Goal>('maintain');
   const [allergies, setAllergies] = useState('');
   const [activityLevel, setActivityLevel] = useState<ActivityLevel>(null);
@@ -115,6 +141,8 @@ export default function ProfileScreen() {
       setLoadError('');
       setAge('');
       setWeight('');
+      setHeight('');
+      setSex(null);
       setGoal('maintain');
       setActivityLevel(null);
       setAllergies('');
@@ -134,6 +162,8 @@ export default function ProfileScreen() {
         if (profile !== null) {
           setAge(profile.age === null ? '' : String(profile.age));
           setWeight(profile.weight_kg === null ? '' : String(profile.weight_kg));
+          setHeight(profile.height_cm === null ? '' : String(profile.height_cm));
+          setSex(profile.sex);
           setGoal(profile.goal);
           setActivityLevel(profile.activity_level);
           setAllergies(profile.allergies);
@@ -200,6 +230,7 @@ export default function ProfileScreen() {
 
     const cleanAge = age.trim();
     const cleanWeight = weight.trim().replace(',', '.');
+    const cleanHeight = height.trim().replace(',', '.');
     const cleanAllergies = allergies.trim();
 
     if (
@@ -225,9 +256,21 @@ export default function ProfileScreen() {
       return;
     }
 
+    if (
+      cleanHeight !== '' &&
+      (!/^\d+(\.\d+)?$/.test(cleanHeight) ||
+        !Number.isFinite(Number(cleanHeight)) ||
+        Number(cleanHeight) < 50 || Number(cleanHeight) > 300)
+    ) {
+      setError('Укажите рост числом от 50 до 300 см.');
+      return;
+    }
+
     const values: ProfileValues = {
       age: cleanAge === '' ? null : Number(cleanAge),
       weight_kg: cleanWeight === '' ? null : Number(cleanWeight),
+      height_cm: cleanHeight === '' ? null : Number(cleanHeight),
+      sex,
       goal,
       activity_level: activityLevel,
       allergies: cleanAllergies,
@@ -242,6 +285,8 @@ export default function ProfileScreen() {
 
       setAge(saved.age === null ? '' : String(saved.age));
       setWeight(saved.weight_kg === null ? '' : String(saved.weight_kg));
+      setHeight(saved.height_cm === null ? '' : String(saved.height_cm));
+      setSex(saved.sex);
       setGoal(saved.goal);
       setActivityLevel(saved.activity_level);
       setAllergies(saved.allergies);
@@ -319,10 +364,6 @@ export default function ProfileScreen() {
               {user?.email ?? ''}
             </Text>
 
-            <Text style={styles.hint}>
-              Имя и почта получены с сервера. Изменение данных аккаунта
-              пока не подключено.
-            </Text>
           </View>
 
           {profileNotice && !loading && !loadError ? (
@@ -387,10 +428,57 @@ export default function ProfileScreen() {
                   maxLength={7}
                 />
 
+                <Text style={styles.label}>Рост, см</Text>
+                <TextInput
+                  accessibilityLabel="Рост в сантиметрах"
+                  style={styles.input}
+                  placeholder="Например, 165"
+                  placeholderTextColor="#89616F"
+                  value={height}
+                  onChangeText={(value) => {
+                    setHeight(value);
+                    clearMessages();
+                  }}
+                  editable={!saving && !leaving}
+                  keyboardType="decimal-pad"
+                  maxLength={7}
+                />
+
+              </View>
+
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Пол для расчёта</Text>
+
                 <Text style={styles.hint}>
-                  Возраст: целое число от 1 до 120 лет. Вес: больше 0 и
-                  не больше 500 кг. Оба поля можно оставить пустыми.
+                  Для оценки энергозатрат. Если не указывать, автоматический
+                  расчёт будет недоступен.
                 </Text>
+
+                {sexes.map((item) => {
+                  const selected = sex === item.value;
+
+                  return (
+                    <Pressable
+                      key={item.value ?? 'unspecified'}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`Пол для расчёта: ${item.label}`}
+                      accessibilityState={{ checked: selected, disabled: saving || leaving }}
+                      disabled={saving || leaving}
+                      style={[styles.goalButton, selected && styles.goalSelected]}
+                      onPress={() => {
+                        setSex(item.value);
+                        clearMessages();
+                      }}
+                    >
+                      <Text style={[styles.goalText, selected && styles.goalTextSelected]}>
+                        {item.label}
+                      </Text>
+                      <Text style={[styles.goalMark, selected && styles.goalTextSelected]}>
+                        {selected ? '●' : '○'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
 
               <View style={styles.section}>
@@ -438,14 +526,16 @@ export default function ProfileScreen() {
                   );
                 })}
 
-                <Text style={styles.hint}>
-                  Цель сохраняется в профиле. Расчёт персональной нормы калорий
-                  пока не подключён.
-                </Text>
               </View>
 
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Уровень активности</Text>
+
+                <Text style={styles.hint}>
+                  Оценивайте обычную неделю: учитывайте работу, дорогу, бытовые
+                  дела и тренировки. Описания приблизительные; выбранный уровень
+                  можно изменить.
+                </Text>
 
                 {activityLevels.map((item) => {
                   const selected = activityLevel === item.value;
@@ -482,10 +572,6 @@ export default function ProfileScreen() {
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>Аллергии и ограничения</Text>
 
-                <Text style={styles.hint}>
-                  Укажите через запятую или оставьте поле пустым.
-                </Text>
-
                 <TextInput
                   accessibilityLabel="Аллергии и пищевые ограничения"
                   style={[styles.input, styles.multiline]}
@@ -503,8 +589,7 @@ export default function ProfileScreen() {
                 />
 
                 <Text style={styles.hint}>
-                  Пока это заметка в профиле. Автоматическая проверка состава
-                  продуктов ещё не подключена.
+                  Личная заметка; состав продуктов по ней не проверяется.
                 </Text>
               </View>
 
@@ -531,6 +616,7 @@ export default function ProfileScreen() {
                   {saving ? 'Сохранение…' : 'Сохранить профиль'}
                 </Text>
               </Pressable>
+
             </>
           )}
 

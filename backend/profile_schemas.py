@@ -13,8 +13,10 @@ class ProfileWrite(BaseModel):
             "example": {
                 "age": 20,
                 "weight_kg": 60.5,
+                "height_cm": 165.0,
+                "sex": "female",
                 "goal": "maintain",
-                "activity_level": "moderate",
+                "activity_level": "inactive",
                 "allergies": "",
             },
         },
@@ -35,8 +37,33 @@ class ProfileWrite(BaseModel):
         allow_inf_nan=False,
     )
 
+    height_cm: float | None = Field(
+        default=None,
+        strict=True,
+        ge=50,
+        le=300,
+        allow_inf_nan=False,
+        description="Рост в сантиметрах. Можно передать null.",
+    )
+
+    sex: Literal["female", "male"] | None = Field(
+        default=None,
+        description=(
+            "Пол для выбора коэффициентов уравнения: female или male. "
+            "Не определяется по имени. Можно передать null."
+        ),
+    )
+
     goal: Literal["lose", "maintain", "gain"]
-    activity_level: Literal["low", "moderate", "high"] | None = None
+    activity_level: Literal[
+        "inactive", "low_active", "active", "very_active"
+    ] | None = Field(
+        default=None,
+        description=(
+            "Категория активности EER 2023 с учётом работы, дороги, "
+            "бытовых дел и тренировок. Старые low/moderate/high не принимаются."
+        ),
+    )
 
     allergies: str = Field(
         default="",

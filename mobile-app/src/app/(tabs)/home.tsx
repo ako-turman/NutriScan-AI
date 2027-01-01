@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
   Pressable,
@@ -11,7 +11,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import NutritionGoalSheet from '@/components/nutrition-goal-sheet';
 import { BottomTabInset } from '@/constants/theme';
+import { useAuth } from '@/context/auth-context';
+import { loadNutritionTarget, type NutritionTarget } from '@/services/nutrition-api';
 import { useDiary } from '@/context/diary-context';
 
 // Вода хранится отдельно от дневника и профиля.
@@ -260,6 +263,50 @@ function WaterCard() {
 export default function HomeScreen() {
   const router = useRouter();
   const { totals, todayEntries, ready, error, retry } = useDiary();
+  const { user, request } = useAuth();
+  const userId = user?.id ?? null;
+  const [goalState, setGoalState] = useState<{
+    ownerId: string | null; target: NutritionTarget | null; loading: boolean; error: string;
+  }>({ ownerId: null, target: null, loading: true, error: '' });
+  const [goalAttempt, setGoalAttempt] = useState(0);
+  const [editorOwner, setEditorOwner] = useState<string | null>(null);
+
+  useEffect(() => { setEditorOwner(null); }, [userId]);
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    setGoalState(previous => ({
+      ownerId: userId,
+      target: previous.ownerId === userId ? previous.target : null,
+      loading: Boolean(userId), error: '',
+    }));
+    async function load() {
+      if (!userId) return;
+      try {
+        const target = await loadNutritionTarget(request, userId);
+        if (active) setGoalState({ ownerId: userId, target, loading: false, error: '' });
+      } catch (failure) {
+        if (active) setGoalState({
+          ownerId: userId, target: null, loading: false,
+          error: failure instanceof Error ? failure.message : 'Не удалось загрузить дневную цель.',
+        });
+      }
+    }
+    void load();
+    return () => { active = false; };
+  }, [userId, request, goalAttempt]));
+
+  const target = goalState.ownerId === userId ? goalState.target : null;
+  const goalError = goalState.ownerId === userId ? goalState.error : '';
+  const goalLoading = goalState.ownerId !== userId || goalState.loading;
+  const goalOpen = userId !== null && editorOwner === userId;
+  const progress = target && ready ? Math.max(0, Math.min(1, totals.calories / target.calories_kcal)) : 0;
+
+  function acceptGoal(saved: NutritionTarget) {
+    if (saved.user_id !== userId) return;
+    setGoalState({ ownerId: userId, target: saved, loading: false, error: '' });
+    setEditorOwner(null);
+  }
 
   const date = new Date().toLocaleDateString('ru-RU', {
     day: 'numeric',
@@ -288,14 +335,41 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.planCard}>
-          <Text style={styles.sectionLabel}>ЕЖЕДНЕВНЫЙ БАЛАНС</Text>
+          <View style={styles.planHeader}>
+            <Text style={styles.sectionLabel}>ЕЖЕДНЕВНЫЙ БАЛАНС</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Настроить дневную цель калорий и БЖУ"
+              disabled={goalLoading || !userId}
+              onPress={() => setEditorOwner(userId)}
+              style={styles.goalLinkButton}
+            >
+              <Text style={[styles.goalLink, goalLoading && styles.disabledButton]}>
+                {target ? 'Изменить цель' : 'Настроить цель'}
+              </Text>
+            </Pressable>
+          </View>
 
           <View style={styles.energyCircle}>
             <Text style={styles.energyNumber}>
               {ready ? Math.round(totals.calories) : '—'}
             </Text>
             <Text style={styles.muted}>ккал записано</Text>
+            {target ? (
+              <Text style={styles.circleGoal}>из {target.calories_kcal.toLocaleString('ru-RU')} ккал</Text>
+            ) : null}
           </View>
+
+          {target && ready ? (
+            <View
+              accessibilityRole="progressbar"
+              accessibilityLabel="Записанные калории относительно дневной цели"
+              accessibilityValue={{ min: 0, max: target.calories_kcal, now: Math.min(target.calories_kcal, Math.max(0, Math.round(totals.calories))) }}
+              style={styles.progressTrack}
+            >
+              <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
+            </View>
+          ) : null}
 
           <View style={styles.macros}>
             <View style={styles.macro}>
@@ -303,6 +377,7 @@ export default function HomeScreen() {
               <Text style={styles.macroValue}>
                 {ready ? totals.protein.toFixed(1) : '—'} г
               </Text>
+              {target ? <Text style={styles.macroGoal}>из {target.protein_g.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} г</Text> : null}
             </View>
 
             <View style={styles.macro}>
@@ -310,6 +385,7 @@ export default function HomeScreen() {
               <Text style={styles.macroValue}>
                 {ready ? totals.fat.toFixed(1) : '—'} г
               </Text>
+              {target ? <Text style={styles.macroGoal}>из {target.fat_g.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} г</Text> : null}
             </View>
 
             <View style={styles.macro}>
@@ -317,8 +393,21 @@ export default function HomeScreen() {
               <Text style={styles.macroValue}>
                 {ready ? totals.carbs.toFixed(1) : '—'} г
               </Text>
+              {target ? <Text style={styles.macroGoal}>из {target.carbs_g.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} г</Text> : null}
             </View>
           </View>
+
+          {goalLoading && !target ? <Text style={styles.goalStatus}>Загрузка цели…</Text> : null}
+          {!goalLoading && !goalError && !target ? <Text style={styles.goalStatus}>Дневная цель пока не задана.</Text> : null}
+          {target?.requires_review ? <Text style={styles.goalStatus}>Параметры профиля изменились. Проверьте дневную цель.</Text> : null}
+          {goalError ? (
+            <>
+              <Text accessibilityRole="alert" style={styles.waterError}>{goalError}</Text>
+              <Pressable accessibilityRole="button" onPress={() => setGoalAttempt(value => value + 1)} style={styles.retryButton}>
+                <Text style={styles.retryText}>Повторить загрузку цели</Text>
+              </Pressable>
+            </>
+          ) : null}
 
           <Text style={styles.emptyText}>
             {error
@@ -370,6 +459,14 @@ export default function HomeScreen() {
 
         <Text style={styles.footer}>PERSONAL DIET & PRODUCT ASSISTANT</Text>
       </ScrollView>
+      {goalOpen ? (
+        <NutritionGoalSheet
+          key={userId}
+          onClose={() => setEditorOwner(null)}
+          onSaved={acceptGoal}
+          onOpenProfile={() => { setEditorOwner(null); router.navigate('/profile'); }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -435,6 +532,14 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 1.5,
   },
+  planHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  goalLinkButton: { minHeight: 44, justifyContent: 'center' },
+  goalLink: { color: '#721332', fontSize: 13, fontWeight: '600' },
+  circleGoal: { color: '#721332', fontSize: 13, fontWeight: '600', marginTop: 6 },
+  macroGoal: { color: '#89616F', fontSize: 12, marginTop: 4, textAlign: 'center' },
+  goalStatus: { color: '#89616F', fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 16 },
+  progressTrack: { height: 6, borderRadius: 3, backgroundColor: '#F0D8E2', overflow: 'hidden', marginBottom: 22 },
+  progressFill: { height: '100%', backgroundColor: '#721332', borderRadius: 3 },
   energyCircle: {
     width: 180,
     height: 180,

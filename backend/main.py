@@ -13,6 +13,8 @@ from auth_recovery import router as auth_recovery_router
 from auth_reset import router as auth_reset_router
 from database import check_database
 from diary import router as diary_router
+from nutrition import router as nutrition_router
+from nutrition_targets import router as nutrition_targets_router
 from profiles import router as profiles_router
 from request_limits import (
     limit_auth,
@@ -47,6 +49,8 @@ app.include_router(
 app.include_router(auth_access_router)
 app.include_router(diary_router)
 app.include_router(profiles_router)
+app.include_router(nutrition_router)
+app.include_router(nutrition_targets_router)
 
 app.include_router(
     auth_recovery_router,
@@ -83,6 +87,11 @@ async def validation_error_handler(
     }
 
     errors = []
+    macro_fields = {
+        "body.protein_percent": ("белков", 10, 35),
+        "body.fat_percent": ("жиров", 20, 35),
+        "body.carbs_percent": ("углеводов", 45, 65),
+    }
 
     for error in exc.errors():
         field = ".".join(str(part) for part in error["loc"])
@@ -99,14 +108,39 @@ async def validation_error_handler(
         }:
             message = "Укажите вес числом больше 0 и не больше 500 кг."
 
+        elif field == "body.height_cm" and error_type in {
+            "float_type", "float_parsing", "finite_number", "greater_than_equal", "less_than_equal",
+        }:
+            message = "Укажите рост числом от 50 до 300 см."
+
+        elif field == "body.sex" and error_type == "literal_error":
+            message = "Выберите пол для формулы: female, male или передайте null."
+
         elif field == "body.goal" and error_type in {"missing", "literal_error"}:
             message = "Выберите цель: lose, maintain или gain."
 
         elif field == "body.activity_level" and error_type == "literal_error":
-            message = "Выберите активность low, moderate, high или передайте null."
+            message = (
+                "Выберите активность inactive, low_active, active, very_active "
+                "или передайте null."
+            )
 
         elif field == "body.allergies" and error_type == "string_too_long":
             message = "Ограничения питания: не больше 500 символов."
+
+        elif field in macro_fields and error_type in {
+            "float_type", "float_parsing", "finite_number", "greater_than_equal", "less_than_equal",
+        }:
+            nutrient, lower, upper = macro_fields[field]
+            message = f"Укажите долю энергии из {nutrient} числом от {lower} до {upper}%."
+
+        elif field == "body.life_stage" and error_type in {"missing", "literal_error"}:
+            message = "Укажите область применения: general_adult, pregnancy или breastfeeding."
+
+        elif field == "body.calories_kcal" and error_type in {
+            "int_type", "int_parsing", "greater_than_equal", "less_than_equal",
+        }:
+            message = "Укажите калорийность целым числом в пределах доступного диапазона."
 
         errors.append({
             "field": field,

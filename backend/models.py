@@ -215,12 +215,26 @@ class UserProfile(Base):
             name="ck_user_profiles_weight_range",
         ),
         CheckConstraint(
+            "height_cm IS NULL OR (height_cm >= 50 AND height_cm <= 300)",
+            name="ck_user_profiles_height_range",
+        ),
+        CheckConstraint(
+            "sex IS NULL OR sex IN ('female', 'male')",
+            name="ck_user_profiles_sex",
+        ),
+        CheckConstraint(
             "goal IN ('lose', 'maintain', 'gain')",
             name="ck_user_profiles_goal",
         ),
         CheckConstraint(
-            "activity_level IS NULL OR activity_level IN ('low', 'moderate', 'high')",
+            "activity_level IS NULL OR activity_level IN "
+            "('inactive', 'low_active', 'active', 'very_active')",
             name="ck_user_profiles_activity_level",
+        ),
+        CheckConstraint(
+            "activity_level_legacy IS NULL OR activity_level_legacy IN "
+            "('low', 'moderate', 'high')",
+            name="ck_user_profiles_activity_level_legacy",
         ),
     )
 
@@ -243,6 +257,17 @@ class UserProfile(Base):
         nullable=True,
     )
 
+    height_cm: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+    )
+
+    # Параметр для выбора опубликованного уравнения, не гендерная идентичность.
+    sex: Mapped[str | None] = mapped_column(
+        String(16),
+        nullable=True,
+    )
+
     goal: Mapped[str] = mapped_column(
         String(16),
         nullable=False,
@@ -251,6 +276,13 @@ class UserProfile(Base):
     )
 
     activity_level: Mapped[str | None] = mapped_column(
+        String(16),
+        nullable=True,
+    )
+
+    # Прежний выбор сохраняется для обратимости миграции.
+    # Не используется в EER и не принимается из API.
+    activity_level_legacy: Mapped[str | None] = mapped_column(
         String(16),
         nullable=True,
     )
@@ -273,4 +305,34 @@ class UserProfile(Base):
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False,
+    )
+
+
+class NutritionTarget(Base):
+    __tablename__ = "nutrition_targets"
+    __table_args__ = (
+        CheckConstraint("calories_kcal >= 1000 AND calories_kcal <= 50000", name="ck_nutrition_targets_calories"),
+        CheckConstraint("basis_maintenance_kcal > 0", name="ck_nutrition_targets_basis"),
+        CheckConstraint("protein_percent >= 10 AND protein_percent <= 35", name="ck_nutrition_targets_protein"),
+        CheckConstraint("fat_percent >= 20 AND fat_percent <= 35", name="ck_nutrition_targets_fat"),
+        CheckConstraint("carbs_percent >= 45 AND carbs_percent <= 65", name="ck_nutrition_targets_carbs"),
+        CheckConstraint("abs(protein_percent + fat_percent + carbs_percent - 100) <= 0.000001", name="ck_nutrition_targets_percent_sum"),
+        CheckConstraint("mode IN ('calculated', 'manual')", name="ck_nutrition_targets_mode"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True,
+    )
+    calories_kcal: Mapped[int] = mapped_column(Integer, nullable=False)
+    protein_percent: Mapped[float] = mapped_column(Float, nullable=False)
+    fat_percent: Mapped[float] = mapped_column(Float, nullable=False)
+    carbs_percent: Mapped[float] = mapped_column(Float, nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    basis_maintenance_kcal: Mapped[int] = mapped_column(Integer, nullable=False)
+    profile_revision: Mapped[str] = mapped_column(String(64), nullable=False)
+    formula_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    macro_policy_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    rules_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False,
     )
