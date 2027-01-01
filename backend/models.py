@@ -7,6 +7,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -335,4 +336,28 @@ class NutritionTarget(Base):
     rules_version: Mapped[str] = mapped_column(String(40), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+
+class DietaryRestrictions(Base):
+    __tablename__ = "dietary_restrictions"
+    __table_args__ = (
+        CheckConstraint("allergies_status IN ('unknown', 'none_reported', 'specified')", name="ck_dietary_restrictions_allergies_status"),
+        CheckConstraint("preferences_status IN ('unknown', 'none_reported', 'specified')", name="ck_dietary_restrictions_preferences_status"),
+        CheckConstraint("version >= 1", name="ck_dietary_restrictions_version"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True,
+    )
+    allergies_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    allergy_codes: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    custom_allergies: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    preferences_status: Mapped[str] = mapped_column(String(16), nullable=False)
+    preference_codes: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    custom_preferences: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    reviewed_legacy_note: Mapped[str] = mapped_column(String(500), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
     )

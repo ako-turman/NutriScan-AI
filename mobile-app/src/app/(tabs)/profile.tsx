@@ -17,6 +17,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/context/auth-context';
+import DietaryRestrictionsEditor from '@/components/dietary-restrictions-editor';
 import {
   loadProfileFromApi,
   saveProfileToApi,
@@ -569,29 +570,6 @@ export default function ProfileScreen() {
                 })}
               </View>
 
-              <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Аллергии и ограничения</Text>
-
-                <TextInput
-                  accessibilityLabel="Аллергии и пищевые ограничения"
-                  style={[styles.input, styles.multiline]}
-                  placeholder="Например, арахис, молоко"
-                  placeholderTextColor="#89616F"
-                  value={allergies}
-                  onChangeText={(value) => {
-                    setAllergies(value);
-                    clearMessages();
-                  }}
-                  editable={!saving && !leaving}
-                  multiline
-                  textAlignVertical="top"
-                  maxLength={500}
-                />
-
-                <Text style={styles.hint}>
-                  Личная заметка; состав продуктов по ней не проверяется.
-                </Text>
-              </View>
 
               {error ? (
                 <Text accessibilityRole="alert" style={styles.error}>
@@ -617,6 +595,7 @@ export default function ProfileScreen() {
                 </Text>
               </Pressable>
 
+              <DietaryRestrictionsEditor key={userId ?? 'signed-out'} disabled={saving || leaving} />
             </>
           )}
 

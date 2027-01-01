@@ -13,6 +13,7 @@ from auth_recovery import router as auth_recovery_router
 from auth_reset import router as auth_reset_router
 from database import check_database
 from diary import router as diary_router
+from dietary import router as dietary_router
 from nutrition import router as nutrition_router
 from nutrition_targets import router as nutrition_targets_router
 from profiles import router as profiles_router
@@ -48,6 +49,7 @@ app.include_router(
 
 app.include_router(auth_access_router)
 app.include_router(diary_router)
+app.include_router(dietary_router)
 app.include_router(profiles_router)
 app.include_router(nutrition_router)
 app.include_router(nutrition_targets_router)
@@ -69,6 +71,9 @@ async def validation_error_handler(
     exc: RequestValidationError,
 ):
     messages = {
+        "restrictions_selection_required": "Выберите хотя бы один пункт или добавьте свой.",
+        "restrictions_selection_forbidden": "Для списка выберите состояние «Указаны».",
+        "restrictions_duplicates": "Удалите повторяющиеся пункты.",
         "missing": "Обязательное поле.",
         "extra_forbidden": "Неизвестное поле.",
         "string_type": "Ожидается текст.",
